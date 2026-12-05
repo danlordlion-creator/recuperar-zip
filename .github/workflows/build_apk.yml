@@ -43,12 +43,23 @@ jobs:
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build Android APK
+
         run: |
-          sudo mkdir -p /etc && printf \"[global]
-no-binary = charset-normalizer
-\" | sudo tee /etc/pip.conf >/dev/null
+
+          sudo mkdir -p /etc
+
+          sudo tee /etc/pip.conf >/dev/null <<'EOF'
+
+          [global]
+
+          no-binary = charset-normalizer
+
+          EOF
+
           export PIP_NO_BINARY=charset-normalizer
+
           buildozer android debug
+
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
