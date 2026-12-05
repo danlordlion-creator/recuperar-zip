@@ -36,6 +36,7 @@ jobs:
             curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdlinetools.zip
             unzip -q /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_tmp
             mv /tmp/cmdlinetools_tmp/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
             rm -rf /tmp/cmdlinetools.zip /tmp/cmdlinetools_tmp
           fi
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
