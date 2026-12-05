@@ -46,9 +46,7 @@ jobs:
 
         run: |
 
-          sudo mkdir -p /etc
-
-          sudo tee /etc/pip.conf >/dev/null <<'EOF'
+          cat <<'EOF' > pip.conf
 
           [global]
 
@@ -56,9 +54,14 @@ jobs:
 
           EOF
 
+          sudo mkdir -p /etc && sudo cp pip.conf /etc/pip.conf
+
+          export PIP_CONFIG_FILE=\"$PWD/pip.conf\"
+
           export PIP_NO_BINARY=charset-normalizer
 
           buildozer android debug
+
 
 
       - name: Upload APK artifact
