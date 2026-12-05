@@ -15,11 +15,17 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.Inflater;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
 public class MainActivity extends AppCompatActivity {
@@ -98,6 +104,35 @@ public class MainActivity extends AppCompatActivity {
         return null;
     }
 
+    private InputStream openZipStream(String zipPath, Uri zipUri) throws Exception {
+        if (zipUri != null) {
+            return getContentResolver().openInputStream(zipUri);
+        }
+        File zipFile = new File(zipPath);
+        if (!zipFile.exists()) {
+            throw new Exception("No se encontro el archivo: " + zipPath);
+        }
+        if (!zipFile.canRead()) {
+            throw new Exception("Sin permiso de lectura para la ruta. Usa 'Seleccionar ZIP'.");
+        }
+        return new FileInputStream(zipFile);
+    }
+
+    private byte[] readAllBytes(String zipPath, Uri zipUri) throws Exception {
+        try (InputStream in = openZipStream(zipPath, zipUri)) {
+            if (in == null) {
+                throw new Exception("No se pudo abrir el flujo de lectura del ZIP.");
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                bos.write(buf, 0, len);
+            }
+            return bos.toByteArray();
+        }
+    }
+
     private String extraerZip(String zipPath, Uri zipUri) {
         String baseName = "archivo";
         File parentDir = null;
@@ -134,14 +169,12 @@ public class MainActivity extends AppCompatActivity {
         }
 
         int recuperados = 0;
+        String zipErrorMsg = null;
         byte[] buffer = new byte[8192];
 
-        try (InputStream rawIn = (zipUri != null)
-                ? getContentResolver().openInputStream(zipUri)
-                : new FileInputStream(new File(zipPath))) {
-
+        try (InputStream rawIn = openZipStream(zipPath, zipUri)) {
             if (rawIn == null) {
-                return "No se pudo abrir el flujo de lectura del ZIP.";
+                return "No se pudo abrir el flujo de lectura del ZIP.\nCarpeta: " + outDir.getAbsolutePath();
             }
 
             try (ZipInputStream zis = new ZipInputStream(rawIn)) {
@@ -172,10 +205,111 @@ public class MainActivity extends AppCompatActivity {
                     zis.closeEntry();
                 }
             }
+        } catch (ZipException ze) {
+            zipErrorMsg = ze.getMessage();
         } catch (Exception e) {
             return "Error: " + e.getMessage() + "\nCarpeta: " + outDir.getAbsolutePath();
         }
 
+        if (zipErrorMsg != null) {
+            int rescatados = recuperarPorCabecerasLocales(zipPath, zipUri, outDir);
+            recuperados += rescatados;
+            if (recuperados > 0) {
+                return "Recuperacion parcial (" + zipErrorMsg + "). Archivos: "
+                        + recuperados + "\nCarpeta: " + outDir.getAbsolutePath();
+            }
+            return "Error: " + zipErrorMsg + "\nCarpeta: " + outDir.getAbsolutePath();
+        }
+
         return "Completado. Archivos extraidos: " + recuperados + "\nCarpeta: " + outDir.getAbsolutePath();
+    }
+
+    private int recuperarPorCabecerasLocales(String zipPath, Uri zipUri, File outDir) {
+        int rescatados = 0;
+        try {
+            byte[] data = readAllBytes(zipPath, zipUri);
+            String outCanonical = outDir.getCanonicalPath();
+            int i = 0;
+
+            while (i + 30 <= data.length) {
+                if (data[i] == 0x50 && data[i + 1] == 0x4B && data[i + 2] == 0x03 && data[i + 3] == 0x04) {
+                    ByteBuffer bb = ByteBuffer.wrap(data, i, Math.min(30, data.length - i))
+                            .order(ByteOrder.LITTLE_ENDIAN);
+                    int method = bb.getShort(8) & 0xFFFF;
+                    long compSize = bb.getInt(18) & 0xFFFFFFFFL;
+                    int nameLen = bb.getShort(26) & 0xFFFF;
+                    int extraLen = bb.getShort(28) & 0xFFFF;
+
+                    int nameStart = i + 30;
+                    int dataStart = nameStart + nameLen + extraLen;
+                    if (nameLen <= 0 || nameStart + nameLen > data.length || dataStart > data.length) {
+                        i += 4;
+                        continue;
+                    }
+
+                    String entryName = new String(data, nameStart, nameLen, StandardCharsets.UTF_8)
+                            .replace('\\', '/');
+                    if (entryName.endsWith("/")) {
+                        File dir = new File(outDir, entryName);
+                        if (dir.getCanonicalPath().startsWith(outCanonical + File.separator)) {
+                            dir.mkdirs();
+                        }
+                        i = Math.max(i + 4, dataStart);
+                        continue;
+                    }
+
+                    byte[] payload = null;
+                    if (compSize > 0 && dataStart + compSize <= data.length) {
+                        int cLen = (int) compSize;
+                        if (method == 0) {
+                            payload = new byte[cLen];
+                            System.arraycopy(data, dataStart, payload, 0, cLen);
+                        } else if (method == 8) {
+                            Inflater inflater = new Inflater(true);
+                            inflater.setInput(data, dataStart, cLen);
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            byte[] tmp = new byte[4096];
+                            try {
+                                while (!inflater.finished() && !inflater.needsInput()) {
+                                    int count = inflater.inflate(tmp);
+                                    if (count == 0 && inflater.needsDictionary()) {
+                                        break;
+                                    }
+                                    out.write(tmp, 0, count);
+                                }
+                                if (out.size() > 0) {
+                                    payload = out.toByteArray();
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                inflater.end();
+                            }
+                        }
+                    }
+
+                    if (payload != null && payload.length > 0) {
+                        String safeName = entryName.isEmpty()
+                                ? ("rescatado_" + (rescatados + 1) + ".bin")
+                                : entryName;
+                        File outFile = new File(outDir, safeName);
+                        if (outFile.getCanonicalPath().startsWith(outCanonical + File.separator)) {
+                            File parent = outFile.getParentFile();
+                            if (parent != null && !parent.exists()) {
+                                parent.mkdirs();
+                            }
+                            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                fos.write(payload);
+                            }
+                            rescatados++;
+                        }
+                        i = dataStart + (int) compSize;
+                        continue;
+                    }
+                }
+                i++;
+            }
+        } catch (Exception ignored) {
+        }
+        return rescatados;
     }
 }
