@@ -447,6 +447,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String findValidPin0000to9999(byte[] encBuf, int method, int checkByte1, int checkByte2, android.widget.TextView statusView) {
+        return findValidPin0000to9999(encBuf, method, checkByte1, checkByte2, 0L, false, statusView);
+    }
+
+    private String findValidPin0000to9999(byte[] encBuf, int method, int checkByte1, int checkByte2, long expectedCrc32, boolean isExactFullSize, android.widget.TextView statusView) {
         final long maxDurationMs = 6L * 3600L * 1000L;
         final long startTimeMs = android.os.SystemClock.elapsedRealtime();
         if (encBuf == null || encBuf.length <= 12) return null;
@@ -486,34 +490,40 @@ public class MainActivity extends AppCompatActivity {
             } else if (method == 0 && decrypted.length >= 268) {
                 if (lastPlain == b1) {
                     int off = 12;
-                    int sampleEnd = Math.min(decrypted.length, off + 128);
-                    boolean[] seen = new boolean[256];
-                    int uniqueBytes = 0;
-                    int zeroCount = 0;
-                    int ffCount = 0;
-                    int sameNext = 0;
-
-                    for (int k = off; k < sampleEnd; k++) {
-                        int v = decrypted[k] & 0xFF;
-                        if (!seen[v]) {
-                            seen[v] = true;
-                            uniqueBytes++;
+                    int payloadLen = decrypted.length - off;
+                    if (isExactFullSize && expectedCrc32 != 0L && payloadLen > 0) {
+                        java.util.zip.CRC32 crcCalc = new java.util.zip.CRC32();
+                        crcCalc.update(decrypted, off, payloadLen);
+                        if (crcCalc.getValue() == (expectedCrc32 & 0xFFFFFFFFL)) {
+                            return pin;
                         }
-                        if (v == 0x00) zeroCount++;
-                        if (v == 0xFF) ffCount++;
-                        if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
-                            sameNext++;
+                    } else {
+                        int sampleEnd = Math.min(decrypted.length, off + 128);
+                        boolean[] seen = new boolean[256];
+                        int uniqueBytes = 0;
+                        int zeroCount = 0;
+                        int ffCount = 0;
+                        int sameNext = 0;
+                        for (int k = off; k < sampleEnd; k++) {
+                            int v = decrypted[k] & 0xFF;
+                            if (!seen[v]) {
+                                seen[v] = true;
+                                uniqueBytes++;
+                            }
+                            if (v == 0x00) zeroCount++;
+                            if (v == 0xFF) ffCount++;
+                            if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
+                                sameNext++;
+                            }
                         }
-                    }
-
-                    int sampled = Math.max(1, sampleEnd - off);
-                    boolean notTrash = zeroCount < (sampled * 3) / 4
-                            && ffCount < (sampled * 3) / 4
-                            && sameNext < (sampled * 2) / 3
-                            && uniqueBytes >= 18;
-
-                    if (notTrash) {
-                        return pin;
+                        int sampled = Math.max(1, sampleEnd - off);
+                        boolean notTrash = zeroCount < (sampled * 3) / 4
+                                && ffCount < (sampled * 3) / 4
+                                && sameNext < (sampled * 2) / 3
+                                && uniqueBytes >= 18;
+                        if (notTrash) {
+                            return pin;
+                        }
                     }
                 }
             }
@@ -662,7 +672,8 @@ public class MainActivity extends AppCompatActivity {
 
                                         String pinToUse = foundPin;
                                         if (pinToUse == null) {
-                                            pinToUse = findValidPin0000to9999(encBuf, method, checkCrc, checkTime, tvStatus);
+                                            boolean exactFull = (compSize > 0 && (encBuf.length - 12) == compSize);
+                                            pinToUse = findValidPin0000to9999(encBuf, method, checkCrc, checkTime, crc32, exactFull, tvStatus);
                                         }
 
                                         if (pinToUse != null) {
