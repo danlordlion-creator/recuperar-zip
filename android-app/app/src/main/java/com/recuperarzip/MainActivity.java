@@ -390,30 +390,6 @@ public class MainActivity extends AppCompatActivity {
         return ((temp * (temp ^ 1)) >>> 8) & 0xFF;
     }
 
-    private String findPin0000to9999(byte[] encHeader12, int checkByte1, int checkByte2) {
-        if (encHeader12 == null || encHeader12.length < 12) return null;
-        long[] keys = new long[3];
-        int b1 = checkByte1 & 0xFF;
-        int b2 = checkByte2 & 0xFF;
-        for (int n = 0; n <= 9999; n++) {
-            String pin = String.format(java.util.Locale.US, "%04d", n);
-            initZipCryptoKeys(keys, pin);
-            int lastPlain = 0;
-            for (int i = 0; i < 12; i++) {
-                int c = encHeader12[i] & 0xFF;
-                int plain = c ^ zipCryptoDecryptByte(keys);
-                updateZipCryptoKeys(keys, plain);
-                if (i == 11) {
-                    lastPlain = plain;
-                }
-            }
-            if (lastPlain == b1 || lastPlain == b2) {
-                return pin;
-            }
-        }
-        return null;
-    }
-
     private byte[] decryptZipCryptoBytes(byte[] cipherData, int offset, int len, String pin) {
         long[] keys = new long[3];
         initZipCryptoKeys(keys, pin);
@@ -432,6 +408,69 @@ public class MainActivity extends AppCompatActivity {
             out[i] = (byte) plain;
         }
         return out;
+    }
+
+    private byte[] tryInflateStrict(byte[] deflated) {
+        if (deflated == null || deflated.length == 0) return null;
+        Inflater inflater = new Inflater(true);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] tmp = new byte[8192];
+        try {
+            inflater.setInput(deflated, 0, deflated.length);
+            while (!inflater.finished()) {
+                int count = inflater.inflate(tmp);
+                if (count > 0) {
+                    baos.write(tmp, 0, count);
+                } else if (inflater.needsInput()) {
+                    break;
+                } else if (inflater.needsDictionary()) {
+                    return null;
+                } else {
+                    break;
+                }
+            }
+            return baos.size() > 0 ? baos.toByteArray() : null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            inflater.end();
+        }
+    }
+
+    private String findValidPin0000to9999(byte[] encBuf, int method, int checkByte1, int checkByte2) {
+        if (encBuf == null || encBuf.length <= 12) return null;
+        int b1 = checkByte1 & 0xFF;
+        int b2 = checkByte2 & 0xFF;
+        long[] keys = new long[3];
+
+        for (int n = 0; n <= 9999; n++) {
+            String pin = String.format(java.util.Locale.US, "%04d", n);
+            initZipCryptoKeys(keys, pin);
+            int lastPlain = 0;
+            for (int i = 0; i < 12; i++) {
+                int c = encBuf[i] & 0xFF;
+                int plain = c ^ zipCryptoDecryptByte(keys);
+                updateZipCryptoKeys(keys, plain);
+                if (i == 11) {
+                    lastPlain = plain;
+                }
+            }
+            if (lastPlain != b1 && lastPlain != b2) {
+                continue;
+            }
+            byte[] decrypted = decryptZipCryptoBytes(encBuf, 0, encBuf.length, pin);
+            if (decrypted.length == 0) continue;
+
+            if (method == 8) {
+                byte[] inflated = tryInflateStrict(decrypted);
+                if (inflated != null && inflated.length > 0) {
+                    return pin;
+                }
+            } else if (method == 0 && decrypted.length >= 16) {
+                return pin;
+            }
+        }
+        return null;
     }
 
     private int recuperarPorCabecerasLocalesDiag(String zipPath, Uri zipUri, File outDir, StringBuilder diag) {
@@ -575,7 +614,7 @@ public class MainActivity extends AppCompatActivity {
 
                                         String pinToUse = foundPin;
                                         if (pinToUse == null) {
-                                            pinToUse = findPin0000to9999(encHeader12, checkCrc, checkTime);
+                                            pinToUse = findValidPin0000to9999(encBuf, method, checkCrc, checkTime);
                                         }
 
                                         if (pinToUse != null) {
@@ -586,25 +625,12 @@ public class MainActivity extends AppCompatActivity {
                                                 }
                                                 wrote = outFile.length() > 0;
                                             } else if (method == 8 && decrypted.length > 0) {
-                                                Inflater inflater = new Inflater(true);
-                                                inflater.setInput(decrypted, 0, decrypted.length);
-                                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                                                byte[] tmp = new byte[8192];
-                                                try {
-                                                    while (!inflater.finished() && !inflater.needsInput()) {
-                                                        int count = inflater.inflate(tmp);
-                                                        if (count == 0 && inflater.needsDictionary()) break;
-                                                        baos.write(tmp, 0, count);
+                                                byte[] inflated = tryInflateStrict(decrypted);
+                                                if (inflated != null && inflated.length > 0) {
+                                                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                                        fos.write(inflated);
                                                     }
-                                                    if (baos.size() > 0) {
-                                                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                                                            baos.writeTo(fos);
-                                                        }
-                                                        wrote = true;
-                                                    }
-                                                } catch (Exception ignored) {
-                                                } finally {
-                                                    inflater.end();
+                                                    wrote = outFile.length() > 0;
                                                 }
                                             }
                                             if (wrote) {
