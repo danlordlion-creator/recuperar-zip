@@ -212,17 +212,26 @@ public class MainActivity extends AppCompatActivity {
             return "Error: " + e.getMessage() + "\nCarpeta: " + outDir.getAbsolutePath();
         }
 
-        if (zipErrorMsg != null) {
-            StringBuilder diag = new StringBuilder();
-            int rescatados = recuperarPorCabecerasLocalesDiag(zipPath, zipUri, outDir, diag);
-            if (recuperados > 0) {
-                return "Recuperacion parcial. Archivos: " + recuperados
-                        + "\nCarpeta: " + outDir.getAbsolutePath();
-            }
-            return "Error: " + zipErrorMsg
-                    + (diag.length() > 0 ? "\nDiag: " + diag.toString() : "")
-                    + "\nCarpeta: " + outDir.getAbsolutePath();
-        }
+                                        if (zipErrorMsg != null) {
+                                        StringBuilder diag = new StringBuilder();
+                                        int rescatados = recuperarPorCabecerasLocalesDiag(zipPath, zipUri, outDir, diag);
+                                        String diagStr = diag.toString();
+                                        String diagPart = diag.length() > 0 ? "\nDiag: " + diagStr : "";
+                                        String folderPart = "\nCarpeta: " + outDir.getAbsolutePath();
+                                        if (rescatados > 0) {
+                                                return "Recuperacion exitosa. Archivos extraidos: " + rescatados
+                                                                + diagPart
+                                                                + folderPart;
+                                        }
+                                        if (diagStr.contains("pin=")) {
+                                                return "PIN encontrado en diagnostico."
+                                                                + diagPart
+                                                                + folderPart;
+                                        }
+                                        return "Error: " + zipErrorMsg
+                                                        + diagPart
+                                                        + folderPart;
+                                }
 
         return "Completado. Archivos extraidos: " + recuperados + "\nCarpeta: " + outDir.getAbsolutePath();
     }
