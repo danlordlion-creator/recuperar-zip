@@ -480,56 +480,59 @@ public class MainActivity extends AppCompatActivity {
                 continue;
             }
             byte[] decrypted = decryptZipCryptoBytes(encBuf, 0, encBuf.length, pin);
-            if (decrypted.length == 0) continue;
+            if (decrypted.length <= 12) continue;
 
             if (method == 8) {
-                byte[] inflated = tryInflateStrict(decrypted);
-                if (inflated != null && inflated.length > 0) {
-                    return pin;
+                if (lastPlain == b1 || lastPlain == b2) {
+                    byte[] inflated = tryInflateStrict(decrypted);
+                    if (inflated != null && inflated.length > 0) {
+                        return pin;
+                    }
                 }
-            } else if (method == 0 && decrypted.length >= 268) {
-                if (lastPlain == b1) {
-                    int off = 12;
-                    int payloadLen = decrypted.length - off;
-                    if (isExactFullSize && expectedCrc32 != 0L && payloadLen > 0) {
-                        java.util.zip.CRC32 crcCalc = new java.util.zip.CRC32();
-                        crcCalc.update(decrypted, off, payloadLen);
-                        if (crcCalc.getValue() == (expectedCrc32 & 0xFFFFFFFFL)) {
-                            return pin;
+            } else if (method == 0) {
+                if (lastPlain != b1) continue;
+                int off = 12;
+                int payloadLen = decrypted.length - off;
+                if (payloadLen <= 0) continue;
+
+                if (isExactFullSize && expectedCrc32 != 0L) {
+                    java.util.zip.CRC32 crcCalc = new java.util.zip.CRC32();
+                    crcCalc.update(decrypted, off, payloadLen);
+                    if (crcCalc.getValue() == (expectedCrc32 & 0xFFFFFFFFL)) {
+                        return pin;
+                    }
+                } else if (payloadLen >= 4096) {
+                    int sampleEnd = Math.min(decrypted.length, off + 256);
+                    boolean[] seen = new boolean[256];
+                    int uniqueBytes = 0;
+                    int zeroCount = 0;
+                    int ffCount = 0;
+                    int repeated = 0;
+                    for (int k = off; k < sampleEnd; k++) {
+                        int v = decrypted[k] & 0xFF;
+                        if (!seen[v]) {
+                            seen[v] = true;
+                            uniqueBytes++;
                         }
-                    } else {
-                        int sampleEnd = Math.min(decrypted.length, off + 128);
-                        boolean[] seen = new boolean[256];
-                        int uniqueBytes = 0;
-                        int zeroCount = 0;
-                        int ffCount = 0;
-                        int sameNext = 0;
-                        for (int k = off; k < sampleEnd; k++) {
-                            int v = decrypted[k] & 0xFF;
-                            if (!seen[v]) {
-                                seen[v] = true;
-                                uniqueBytes++;
-                            }
-                            if (v == 0x00) zeroCount++;
-                            if (v == 0xFF) ffCount++;
-                            if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
-                                sameNext++;
-                            }
+                        if (v == 0x00) zeroCount++;
+                        if (v == 0xFF) ffCount++;
+                        if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
+                            repeated++;
                         }
-                        int sampled = Math.max(1, sampleEnd - off);
-                        boolean notTrash = zeroCount < (sampled * 3) / 4
-                                && ffCount < (sampled * 3) / 4
-                                && sameNext < (sampled * 2) / 3
-                                && uniqueBytes >= 18;
-                        if (notTrash) {
-                            return pin;
-                        }
+                    }
+                    int sampled = Math.max(1, sampleEnd - off);
+                    if (uniqueBytes >= 56
+                            && zeroCount <= (sampled / 6)
+                            && ffCount <= (sampled / 6)
+                            && repeated <= (sampled / 5)) {
+                        return pin;
                     }
                 }
             }
         }
         return null;
     }
+
 
     private int recuperarPorCabecerasLocalesDiag(String zipPath, Uri zipUri, File outDir, StringBuilder diag) {
         int rescatados = 0;
