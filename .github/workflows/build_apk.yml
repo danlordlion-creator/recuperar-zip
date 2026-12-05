@@ -43,6 +43,8 @@ jobs:
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build Android APK
+        env:
+          PIP_NO_BINARY: charset-normalizer
         run: |
           buildozer android debug
 
