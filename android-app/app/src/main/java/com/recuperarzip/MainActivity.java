@@ -258,12 +258,34 @@ public class MainActivity extends AppCompatActivity {
                         continue;
                     }
 
+                    int nextPk = data.length;
+                    for (int k = dataStart; k + 3 < data.length; k++) {
+                        if (data[k] == 0x50 && data[k + 1] == 0x4B
+                                && (data[k + 2] == 0x03 || data[k + 2] == 0x01 || data[k + 2] == 0x05)) {
+                            nextPk = k;
+                            break;
+                        }
+                    }
+
+                    int availLen = Math.max(0, nextPk - dataStart);
+                    int cLen = (compSize > 0 && dataStart + compSize <= nextPk) ? (int) compSize : availLen;
+
                     byte[] payload = null;
-                    if (compSize > 0 && dataStart + compSize <= data.length) {
-                        int cLen = (int) compSize;
+                    if (cLen > 0 && dataStart + cLen <= data.length) {
                         if (method == 0) {
-                            payload = new byte[cLen];
-                            System.arraycopy(data, dataStart, payload, 0, cLen);
+                            int endRaw = dataStart + cLen;
+                            if (endRaw >= 16 && data[endRaw - 16] == 0x50 && data[endRaw - 15] == 0x4B
+                                    && data[endRaw - 14] == 0x07 && data[endRaw - 13] == 0x08) {
+                                endRaw -= 16;
+                            } else if (endRaw >= 12 && data[endRaw - 12] == 0x50 && data[endRaw - 11] == 0x4B
+                                    && data[endRaw - 10] == 0x07 && data[endRaw - 9] == 0x08) {
+                                endRaw -= 12;
+                            }
+                            int rawLen = Math.max(0, endRaw - dataStart);
+                            if (rawLen > 0) {
+                                payload = new byte[rawLen];
+                                System.arraycopy(data, dataStart, payload, 0, rawLen);
+                            }
                         } else if (method == 8) {
                             Inflater inflater = new Inflater(true);
                             inflater.setInput(data, dataStart, cLen);
@@ -302,7 +324,7 @@ public class MainActivity extends AppCompatActivity {
                             }
                             rescatados++;
                         }
-                        i = dataStart + (int) compSize;
+                        i = Math.max(dataStart + 1, nextPk);
                         continue;
                     }
                 }
