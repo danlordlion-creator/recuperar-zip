@@ -273,9 +273,16 @@ public class MainActivity extends AppCompatActivity {
                     int cLen = (compSize > 0 && dataStart + compSize <= nextPk) ? (int) compSize : availLen;
 
                     byte[] payload = null;
-                    if (cLen > 0 && dataStart + cLen <= data.length) {
-                        if (method == 0) {
-                            int endRaw = dataStart + cLen;
+                    if (method == 0 && availLen > 0 && dataStart + availLen <= data.length) {
+                        int endRaw = dataStart + availLen;
+                        for (int p = dataStart; p + 3 < endRaw; p++) {
+                            if (data[p] == 0x50 && data[p + 1] == 0x4B
+                                    && data[p + 2] == 0x07 && data[p + 3] == 0x08) {
+                                endRaw = p;
+                                break;
+                            }
+                        }
+                        if (endRaw == dataStart + availLen) {
                             if (endRaw >= 16 && data[endRaw - 16] == 0x50 && data[endRaw - 15] == 0x4B
                                     && data[endRaw - 14] == 0x07 && data[endRaw - 13] == 0x08) {
                                 endRaw -= 16;
@@ -283,12 +290,14 @@ public class MainActivity extends AppCompatActivity {
                                     && data[endRaw - 10] == 0x07 && data[endRaw - 9] == 0x08) {
                                 endRaw -= 12;
                             }
-                            int rawLen = Math.max(0, endRaw - dataStart);
-                            if (rawLen > 0) {
-                                payload = new byte[rawLen];
-                                System.arraycopy(data, dataStart, payload, 0, rawLen);
-                            }
-                        } else if (method == 8) {
+                        }
+                        int rawLen = Math.max(0, endRaw - dataStart);
+                        if (rawLen > 0) {
+                            payload = new byte[rawLen];
+                            System.arraycopy(data, dataStart, payload, 0, rawLen);
+                        }
+                    } else if (cLen > 0 && dataStart + cLen <= data.length) {
+                        if (method == 8) {
                             Inflater inflater = new Inflater(true);
                             inflater.setInput(data, dataStart, cLen);
                             ByteArrayOutputStream out = new ByteArrayOutputStream();
