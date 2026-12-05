@@ -483,9 +483,19 @@ public class MainActivity extends AppCompatActivity {
                 if (inflated != null && inflated.length > 0) {
                     return pin;
                 }
-            } else if (method == 0 && decrypted.length >= 16) {
-                return pin;
-            }
+            } else if (method == 0 && decrypted.length >= 64) {
+    if (lastPlain == b1) {
+        int printableOrValid = 0;
+        int sample = Math.min(decrypted.length, 32);
+        for (int k = 0; k < sample; k++) {
+            int v = decrypted[k] & 0xFF;
+            if (v != 0x00 && v != 0xFF) printableOrValid++;
+        }
+        if (printableOrValid >= 4) {
+            return pin;
+        }
+    }
+}
         }
         return null;
     }
