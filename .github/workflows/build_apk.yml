@@ -28,6 +28,10 @@ jobs:
           pip install --upgrade pip
           pip install git+https://github.com/kivy/buildozer.git cython==0.29.36
 
+      - name: Install stable build-tools
+        run: |
+          mkdir -p /home/runner/.buildozer/android/platform/android-sdk
+          yes | sdkmanager --sdk_root=/home/runner/.buildozer/android/platform/android-sdk "build-tools;33.0.2" || true
       - name: Build Android APK
         run: |
           yes | yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;34.0.0" && buildozer -v android debug
