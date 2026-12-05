@@ -31,7 +31,7 @@ jobs:
       - name: Build Android APK
         run: |
           yes | yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;34.0.0" && rm -rf ~/.buildozer/android/platform/android-sdk &&
-          pip install --upgrade --force-reinstall buildozer && python3 -c "import glob, os; [open(f, 'w').write(open(f).read().replace('38.0.0rc1', '33.0.2')) for f in glob.glob('/opt/hostedtoolcache/Python/**/site-packages/buildozer/targets/android.py', recursive=True) + glob.glob('/usr/local/**/site-packages/buildozer/targets/android.py', recursive=True) if os.path.isfile(f)]"
+          pip install --upgrade buildozerimport glob, os; [open(f, 'w').write(open(f).read().replace('38.0.0rc1', '33.0.2')) for f in glob.glob('/opt/hostedtoolcache/Python/**/site-packages/buildozer/targets/android.py', recursive=True) + glob.glob('/usr/local/**/site-packages/buildozer/targets/android.py', recursive=True) if os.path.isfile(f)]"
           buildozer -v android debug
 
       - name: Upload APK artifact
