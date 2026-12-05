@@ -40,7 +40,13 @@ jobs:
         run: |
           gradle wrapper --gradle-version 8.7 --distribution-type bin
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --console=plain --warning-mode=none > gradle_out.log 2>&1 || {
+            echo "=== ERROR SUMMARY ==="
+            grep -E "FAILURE:|What went wrong:|Execution failed|error:|Exception" gradle_out.log | head -n 40
+            echo "=== LAST 60 LINES ==="
+            tail -n 60 gradle_out.log
+            exit 1
+          }
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
