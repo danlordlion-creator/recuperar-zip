@@ -1,8 +1,8 @@
-name: Build APK
+name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -13,61 +13,29 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          python-version: '3.11'
+          distribution: temurin
+          java-version: "17"
 
-      - name: Install system dependencies
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Debug APK
+        working-directory: android-app
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libffi-dev libssl-dev cmake libltdl-dev
-
-      - name: Install Buildozer and Cython
-        run: |
-          pip install --upgrade pip
-          pip install --upgrade "cython<3.1" buildozer setuptools wheel
-
-      - name: Prepare Android SDK command-line tools and packages
-        run: |
-          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools"
-          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
-            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdlinetools_tmp
-            mv /tmp/cmdlinetools_tmp/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
-            rm -rf /tmp/cmdline-tools.zip /tmp/cmdlinetools_tmp
-          fi
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
-
-      - name: Build Android APK
-
-        run: |
-
-          rm -f patch_pip_loop.sh pip.conf
-
-          buildozer android debug || {
-
-            echo "=== BUSCANDO requirements.txt EN .buildozer ==="
-
-            find .buildozer -name "requirements.txt" -print -exec head -n 50 {} + 2>/dev/null || true
-
-            echo "=== BUSCANDO pip EN .buildozer ==="
-
-            find .buildozer -path "*/venv/bin/pip*" -ls 2>/dev/null || true
-
-            exit 1
-
-          }
-
-
-
-
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-apk
-          path: bin/*.apk
+          name: recuperar-zip-debug-apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
