@@ -347,9 +347,99 @@ public class MainActivity extends AppCompatActivity {
         return rescatados;
     }
 
+    private static final int[] CRC32_TABLE = new int[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            int c = i;
+            for (int k = 0; k < 8; k++) {
+                c = ((c & 1) != 0) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            }
+            CRC32_TABLE[i] = c;
+        }
+    }
+
+    private int crc32Update(int crc, int b) {
+        return CRC32_TABLE[(crc ^ b) & 0xFF] ^ (crc >>> 8);
+    }
+
+    private void initZipCryptoKeys(long[] keys, String pwd) {
+        keys[0] = 0x12345678L;
+        keys[1] = 0x23456789L;
+        keys[2] = 0x34567890L;
+        byte[] pBytes = pwd.getBytes(StandardCharsets.UTF_8);
+        for (byte b : pBytes) {
+            updateZipCryptoKeys(keys, b & 0xFF);
+        }
+    }
+
+    private void updateZipCryptoKeys(long[] keys, int c) {
+        int k0 = (int) (keys[0] & 0xFFFFFFFFL);
+        k0 = crc32Update(k0, c);
+        keys[0] = k0 & 0xFFFFFFFFL;
+
+        keys[1] = (keys[1] + (keys[0] & 0xFFL)) & 0xFFFFFFFFL;
+        keys[1] = (keys[1] * 134775813L + 1L) & 0xFFFFFFFFL;
+
+        int k2 = (int) (keys[2] & 0xFFFFFFFFL);
+        k2 = crc32Update(k2, (int) ((keys[1] >>> 24) & 0xFFL));
+        keys[2] = k2 & 0xFFFFFFFFL;
+    }
+
+    private int zipCryptoDecryptByte(long[] keys) {
+        int temp = ((int) (keys[2] & 0xFFFFFFFFL)) | 2;
+        return ((temp * (temp ^ 1)) >>> 8) & 0xFF;
+    }
+
+    private String findPin0000to9999(byte[] encHeader12, int checkByte1, int checkByte2) {
+        if (encHeader12 == null || encHeader12.length < 12) return null;
+        long[] keys = new long[3];
+        int b1 = checkByte1 & 0xFF;
+        int b2 = checkByte2 & 0xFF;
+        for (int n = 0; n <= 9999; n++) {
+            String pin = String.format(java.util.Locale.US, "%04d", n);
+            initZipCryptoKeys(keys, pin);
+            int lastPlain = 0;
+            for (int i = 0; i < 12; i++) {
+                int c = encHeader12[i] & 0xFF;
+                int plain = c ^ zipCryptoDecryptByte(keys);
+                updateZipCryptoKeys(keys, plain);
+                if (i == 11) {
+                    lastPlain = plain;
+                }
+            }
+            if (lastPlain == b1 || lastPlain == b2) {
+                return pin;
+            }
+        }
+        return null;
+    }
+
+    private byte[] decryptZipCryptoBytes(byte[] cipherData, int offset, int len, String pin) {
+        long[] keys = new long[3];
+        initZipCryptoKeys(keys, pin);
+        for (int i = 0; i < 12 && offset + i < offset + len; i++) {
+            int c = cipherData[offset + i] & 0xFF;
+            int plain = c ^ zipCryptoDecryptByte(keys);
+            updateZipCryptoKeys(keys, plain);
+        }
+        int payloadStart = offset + 12;
+        int payloadLen = Math.max(0, (offset + len) - payloadStart);
+        byte[] out = new byte[payloadLen];
+        for (int i = 0; i < payloadLen; i++) {
+            int c = cipherData[payloadStart + i] & 0xFF;
+            int plain = c ^ zipCryptoDecryptByte(keys);
+            updateZipCryptoKeys(keys, plain);
+            out[i] = (byte) plain;
+        }
+        return out;
+    }
+
     private int recuperarPorCabecerasLocalesDiag(String zipPath, Uri zipUri, File outDir, StringBuilder diag) {
         int rescatados = 0;
         int pkCount = 0;
+        int encCount = 0;
+        int crakedCount = 0;
+        String foundPin = null;
         StringBuilder muestras = new StringBuilder();
         File tempZip = null;
         try {
@@ -386,9 +476,16 @@ public class MainActivity extends AppCompatActivity {
                         ByteBuffer bb = ByteBuffer.wrap(headerBuf).order(ByteOrder.LITTLE_ENDIAN);
                         int flags = bb.getShort(6) & 0xFFFF;
                         int method = bb.getShort(8) & 0xFFFF;
+                        int modTime = bb.getShort(10) & 0xFFFF;
+                        long crc32 = bb.getInt(14) & 0xFFFFFFFFL;
                         long compSize = bb.getInt(18) & 0xFFFFFFFFL;
                         int nameLen = bb.getShort(26) & 0xFFFF;
                         int extraLen = bb.getShort(28) & 0xFFFF;
+
+                        boolean isEncrypted = (flags & 1) != 0;
+                        if (isEncrypted) {
+                            encCount++;
+                        }
 
                         if (pkCount <= 3) {
                             if (muestras.length() > 0) muestras.append(" | ");
@@ -454,7 +551,69 @@ public class MainActivity extends AppCompatActivity {
                                     parent.mkdirs();
                                 }
                                 boolean wrote = false;
-                                if (method == 0) {
+
+                                if (isEncrypted) {
+                                    long endEnc = dataStart + availLen;
+                                    if (endEnc >= 16) {
+                                        raf.seek(endEnc - 16);
+                                        if (raf.read() == 0x50 && raf.read() == 0x4B
+                                                && raf.read() == 0x07 && raf.read() == 0x08) {
+                                            endEnc -= 16;
+                                        }
+                                    }
+                                    long encLen = Math.max(0, endEnc - dataStart);
+                                    if (encLen >= 12 && encLen <= 25L * 1024L * 1024L) {
+                                        byte[] encBuf = new byte[(int) encLen];
+                                        raf.seek(dataStart);
+                                        raf.readFully(encBuf);
+
+                                        byte[] encHeader12 = new byte[12];
+                                        System.arraycopy(encBuf, 0, encHeader12, 0, 12);
+
+                                        int checkCrc = (int) ((crc32 >>> 24) & 0xFFL);
+                                        int checkTime = (modTime >>> 8) & 0xFF;
+
+                                        String pinToUse = foundPin;
+                                        if (pinToUse == null) {
+                                            pinToUse = findPin0000to9999(encHeader12, checkCrc, checkTime);
+                                        }
+
+                                        if (pinToUse != null) {
+                                            byte[] decrypted = decryptZipCryptoBytes(encBuf, 0, encBuf.length, pinToUse);
+                                            if (method == 0 && decrypted.length > 0) {
+                                                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                                    fos.write(decrypted);
+                                                }
+                                                wrote = outFile.length() > 0;
+                                            } else if (method == 8 && decrypted.length > 0) {
+                                                Inflater inflater = new Inflater(true);
+                                                inflater.setInput(decrypted, 0, decrypted.length);
+                                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                                                byte[] tmp = new byte[8192];
+                                                try {
+                                                    while (!inflater.finished() && !inflater.needsInput()) {
+                                                        int count = inflater.inflate(tmp);
+                                                        if (count == 0 && inflater.needsDictionary()) break;
+                                                        baos.write(tmp, 0, count);
+                                                    }
+                                                    if (baos.size() > 0) {
+                                                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                                            baos.writeTo(fos);
+                                                        }
+                                                        wrote = true;
+                                                    }
+                                                } catch (Exception ignored) {
+                                                } finally {
+                                                    inflater.end();
+                                                }
+                                            }
+                                            if (wrote) {
+                                                foundPin = pinToUse;
+                                                crakedCount++;
+                                            }
+                                        }
+                                    }
+                                } else if (method == 0) {
                                     long endRaw = dataStart + availLen;
                                     if (endRaw >= 16) {
                                         raf.seek(endRaw - 16);
@@ -478,7 +637,7 @@ public class MainActivity extends AppCompatActivity {
                                         }
                                         wrote = outFile.length() > 0;
                                     }
-                                } else if (method == 8) {
+                                } else if (method == 8 && cLen > 0) {
                                     Inflater inflater = new Inflater(true);
                                     byte[] outBuf = new byte[8192];
                                     long rem = cLen;
@@ -505,6 +664,7 @@ public class MainActivity extends AppCompatActivity {
                                         inflater.end();
                                     }
                                 }
+
                                 if (wrote) {
                                     rescatados++;
                                 } else if (outFile.exists() && outFile.length() == 0) {
@@ -517,7 +677,21 @@ public class MainActivity extends AppCompatActivity {
                     }
                     pos++;
                 }
-                diag.append("len=").append(fileLen).append(",pk=").append(pkCount).append(",res=").append(rescatados);
+                diag.append("len=").append(fileLen)
+                        .append(",pk=").append(pkCount)
+                        .append(",res=").append(rescatados)
+                        .append(",enc=").append(encCount)
+                        .append(",crk=").append(crakedCount);
+                if (foundPin != null) {
+                    diag.append(",pin=").append(foundPin);
+                    try {
+                        File pinFile = new File(outDir, "contrasena.txt");
+                        try (FileOutputStream pFos = new FileOutputStream(pinFile)) {
+                            pFos.write(("Contraseña: " + foundPin + "\n").getBytes(StandardCharsets.UTF_8));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
                 if (muestras.length() > 0) {
                     diag.append(" [").append(muestras).append("]");
                 }
