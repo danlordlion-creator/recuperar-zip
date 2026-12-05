@@ -46,21 +46,86 @@ jobs:
 
         run: |
 
-          cat <<'EOF' > pip.conf
+          cat <<'EOF' > patch_pip_loop.sh
 
-          [global]
+          #!/usr/bin/env bash
 
-          no-binary = charset-normalizer
+          while true; do
+
+            for pip_bin in /home/runner/work/*/*/.buildozer/android/platform/build-*/build/venv/bin/pip; do
+
+              if [ -f "$pip_bin" ] && ! grep -q "STRIP_CHARSET_NORMALIZER" "$pip_bin" 2>/dev/null; then
+
+                mv "$pip_bin" "${pip_bin}.real"
+
+                cat <<'WRAP' > "$pip_bin"
+
+          #!/usr/bin/env bash
+
+          # STRIP_CHARSET_NORMALIZER
+
+          args=()
+
+          skip_next=0
+
+          for a in "$@"; do
+
+            if [ "$skip_next" -eq 1 ]; then
+
+              skip_next=0
+
+              continue
+
+            fi
+
+            case "$a" in
+
+              -r|--requirement)
+
+                ;;
+
+              *)
+
+                if [ -f "$a" ] && [[ "$a" == *requirements*.txt ]]; then
+
+                  sed -i "/^charset[-_]normalizer/d" "$a"
+
+                fi
+
+                args+=("$a")
+
+                ;;
+
+            esac
+
+          done
+
+          exec "${0}.real" "${args[@]}"
+
+          WRAP
+
+                chmod +x "$pip_bin"
+
+              fi
+
+            done
+
+            sleep 1
+
+          done
 
           EOF
 
-          sudo mkdir -p /etc && sudo cp pip.conf /etc/pip.conf
+          chmod +x patch_pip_loop.sh
 
-          export PIP_CONFIG_FILE=\"$PWD/pip.conf\"
+          ./patch_pip_loop.sh &
 
-          export PIP_NO_BINARY=charset-normalizer
+          LOOP_PID=$!
+
+          trap "kill $LOOP_PID 2>/dev/null || true" EXIT
 
           buildozer android debug
+
 
 
 
