@@ -43,9 +43,17 @@ jobs:
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build Android APK
-        env:
-          PIP_NO_BINARY: charset-normalizer
         run: |
+          cat <<'EOF' | sudo tee /usr/local/bin/pip >/dev/null
+          #!/usr/bin/env bash
+          if [ \"\$1\" = \"install\" ]; then
+            shift
+            exec python3 -m pip install --no-binary charset-normalizer \"\$@\"
+          fi
+          exec python3 -m pip \"\$@\"
+          EOF
+          sudo chmod +x /usr/local/bin/pip
+          export PIP_NO_BINARY=charset-normalizer
           buildozer android debug
 
       - name: Upload APK artifact
