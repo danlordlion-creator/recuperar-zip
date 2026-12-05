@@ -56,9 +56,17 @@ public class MainActivity extends AppCompatActivity {
             return "No se encontro el archivo: " + zipPath;
         }
 
-        File outDir = new File(zipFile.getParentFile(), "recuperado_" + zipFile.getName().replace(".zip", ""));
+        String folderName = "recuperado_" + zipFile.getName().replace(".zip", "");
+        File outDir = new File(zipFile.getParentFile(), folderName);
         if (!outDir.exists() && !outDir.mkdirs()) {
-            return "No se pudo crear carpeta de salida.";
+            File baseDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (baseDir == null) {
+                baseDir = getFilesDir();
+            }
+            outDir = new File(baseDir, folderName);
+            if (!outDir.exists() && !outDir.mkdirs()) {
+                return "No se pudo crear carpeta de salida.";
+            }
         }
 
         int recuperados = 0;
