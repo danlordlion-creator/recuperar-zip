@@ -28,15 +28,18 @@ jobs:
           pip install --upgrade pip
           pip install --upgrade buildozer cython setuptools wheel
 
-      - name: Prepare Android SDK build-tools
+      - name: Prepare Android SDK command-line tools and packages
         run: |
           SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR"
-          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2" || true
-          elif [ -x "$SDK_DIR/tools/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2" || true
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdlinetools.zip
+            unzip -q /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_tmp
+            mv /tmp/cmdlinetools_tmp/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            rm -rf /tmp/cmdlinetools.zip /tmp/cmdlinetools_tmp
           fi
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build Android APK
         run: |
