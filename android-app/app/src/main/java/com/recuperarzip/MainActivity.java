@@ -437,14 +437,17 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private String findValidPin0000to9999(byte[] encBuf, int method, int checkByte1, int checkByte2) {
+    private String findValidPin0000to9999(byte[] encBuf, int method, int checkByte1, int checkByte2, android.widget.TextView statusView) {
         if (encBuf == null || encBuf.length <= 12) return null;
         int b1 = checkByte1 & 0xFF;
         int b2 = checkByte2 & 0xFF;
         long[] keys = new long[3];
 
         for (int n = 0; n <= 9999; n++) {
-            String pin = String.format(java.util.Locale.US, "%04d", n);
+            final String pin = String.format(java.util.Locale.US, "%04d", n);
+            if (statusView != null && (n % 25 == 0 || n == 9999)) {
+                runOnUiThread(() -> statusView.setText("Probando PIN: " + pin + " / 9999"));
+            }
             initZipCryptoKeys(keys, pin);
             int lastPlain = 0;
             for (int i = 0; i < 12; i++) {
@@ -614,7 +617,7 @@ public class MainActivity extends AppCompatActivity {
 
                                         String pinToUse = foundPin;
                                         if (pinToUse == null) {
-                                            pinToUse = findValidPin0000to9999(encBuf, method, checkCrc, checkTime);
+                                            pinToUse = findValidPin0000to9999(encBuf, method, checkCrc, checkTime, tvStatus);
                                         }
 
                                         if (pinToUse != null) {
