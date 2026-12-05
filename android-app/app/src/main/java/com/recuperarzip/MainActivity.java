@@ -212,13 +212,15 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (zipErrorMsg != null) {
-            int rescatados = recuperarPorCabecerasLocales(zipPath, zipUri, outDir);
-            recuperados += rescatados;
+            StringBuilder diag = new StringBuilder();
+            int rescatados = recuperarPorCabecerasLocalesDiag(zipPath, zipUri, outDir, diag);
             if (recuperados > 0) {
-                return "Recuperacion parcial (" + zipErrorMsg + "). Archivos: "
-                        + recuperados + "\nCarpeta: " + outDir.getAbsolutePath();
+                return "Recuperacion parcial. Archivos: " + recuperados
+                        + "\nCarpeta: " + outDir.getAbsolutePath();
             }
-            return "Error: " + zipErrorMsg + "\nCarpeta: " + outDir.getAbsolutePath();
+            return "Error: " + zipErrorMsg
+                    + (diag.length() > 0 ? "\nDiag: " + diag.toString() : "")
+                    + "\nCarpeta: " + outDir.getAbsolutePath();
         }
 
         return "Completado. Archivos extraidos: " + recuperados + "\nCarpeta: " + outDir.getAbsolutePath();
@@ -334,4 +336,133 @@ public class MainActivity extends AppCompatActivity {
         }
         return rescatados;
     }
+
+    private int recuperarPorCabecerasLocalesDiag(String zipPath, Uri zipUri, File outDir, StringBuilder diag) {
+        int rescatados = 0;
+        int pkCount = 0;
+        StringBuilder muestras = new StringBuilder();
+        try {
+            byte[] data = readAllBytes(zipPath, zipUri);
+            String outCanonical = outDir.getCanonicalPath();
+            int i = 0;
+
+            while (i + 30 <= data.length) {
+                if (data[i] == 0x50 && data[i + 1] == 0x4B && data[i + 2] == 0x03 && data[i + 3] == 0x04) {
+                    pkCount++;
+                    ByteBuffer bb = ByteBuffer.wrap(data, i, Math.min(30, data.length - i))
+                            .order(ByteOrder.LITTLE_ENDIAN);
+                    int flags = bb.getShort(6) & 0xFFFF;
+                    int method = bb.getShort(8) & 0xFFFF;
+                    long compSize = bb.getInt(18) & 0xFFFFFFFFL;
+                    int nameLen = bb.getShort(26) & 0xFFFF;
+                    int extraLen = bb.getShort(28) & 0xFFFF;
+
+                    if (pkCount <= 3) {
+                        if (muestras.length() > 0) muestras.append(" | ");
+                        muestras.append("m=").append(method)
+                                .append(",f=").append(flags)
+                                .append(",cs=").append(compSize)
+                                .append(",nl=").append(nameLen);
+                    }
+
+                    int nameStart = i + 30;
+                    int dataStart = nameStart + nameLen + extraLen;
+                    if (nameLen <= 0 || nameStart + nameLen > data.length || dataStart > data.length) {
+                        i += 4;
+                        continue;
+                    }
+
+                    String entryName = new String(data, nameStart, nameLen, StandardCharsets.UTF_8)
+                            .replace('\\', '/');
+                    if (entryName.endsWith("/")) {
+                        File dir = new File(outDir, entryName);
+                        if (dir.getCanonicalPath().startsWith(outCanonical + File.separator)) {
+                            dir.mkdirs();
+                        }
+                        i = Math.max(i + 4, dataStart);
+                        continue;
+                    }
+
+                    int nextPk = data.length;
+                    for (int k = dataStart; k + 3 < data.length; k++) {
+                        if (data[k] == 0x50 && data[k + 1] == 0x4B
+                                && (data[k + 2] == 0x03 || data[k + 2] == 0x01 || data[k + 2] == 0x05)) {
+                            nextPk = k;
+                            break;
+                        }
+                    }
+
+                    int availLen = Math.max(0, nextPk - dataStart);
+                    int cLen = (compSize > 0 && dataStart + compSize <= nextPk) ? (int) compSize : availLen;
+
+                    byte[] payload = null;
+                    if (cLen > 0 && dataStart + cLen <= data.length) {
+                        if (method == 0) {
+                            int endRaw = dataStart + cLen;
+                            if (endRaw >= 16 && data[endRaw - 16] == 0x50 && data[endRaw - 15] == 0x4B
+                                    && data[endRaw - 14] == 0x07 && data[endRaw - 13] == 0x08) {
+                                endRaw -= 16;
+                            } else if (endRaw >= 12 && data[endRaw - 12] == 0x50 && data[endRaw - 11] == 0x4B
+                                    && data[endRaw - 10] == 0x07 && data[endRaw - 9] == 0x08) {
+                                endRaw -= 12;
+                            }
+                            int rawLen = Math.max(0, endRaw - dataStart);
+                            if (rawLen > 0) {
+                                payload = new byte[rawLen];
+                                System.arraycopy(data, dataStart, payload, 0, rawLen);
+                            }
+                        } else if (method == 8) {
+                            Inflater inflater = new Inflater(true);
+                            inflater.setInput(data, dataStart, cLen);
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            byte[] tmp = new byte[4096];
+                            try {
+                                while (!inflater.finished() && !inflater.needsInput()) {
+                                    int count = inflater.inflate(tmp);
+                                    if (count == 0 && inflater.needsDictionary()) {
+                                        break;
+                                    }
+                                    out.write(tmp, 0, count);
+                                }
+                                if (out.size() > 0) {
+                                    payload = out.toByteArray();
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                inflater.end();
+                            }
+                        }
+                    }
+
+                    if (payload != null && payload.length > 0) {
+                        String safeName = entryName.isEmpty()
+                                ? ("rescatado_" + (rescatados + 1) + ".bin")
+                                : entryName;
+                        File outFile = new File(outDir, safeName);
+                        if (outFile.getCanonicalPath().startsWith(outCanonical + File.separator)) {
+                            File parent = outFile.getParentFile();
+                            if (parent != null && !parent.exists()) {
+                                parent.mkdirs();
+                            }
+                            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                fos.write(payload);
+                            }
+                            rescatados++;
+                        }
+                        i = Math.max(dataStart + 1, nextPk);
+                        continue;
+                    }
+                }
+                i++;
+            }
+            diag.append("len=").append(data.length).append(",pk=").append(pkCount);
+            if (muestras.length() > 0) {
+                diag.append(" [").append(muestras).append("]");
+            }
+        } catch (Throwable t) {
+            diag.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+        }
+        return rescatados;
+    }
+
 }
