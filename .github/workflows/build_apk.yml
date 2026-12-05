@@ -24,8 +24,11 @@ jobs:
 
       - name: Ensure Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          SDKMANAGER_BIN=$(find "$ANDROID_HOME" -path "*/bin/sdkmanager" 2>/dev/null | head -n 1)
+          echo "Using sdkmanager: $SDKMANAGER_BIN"
+          test -n "$SDKMANAGER_BIN"
+          yes | "$SDKMANAGER_BIN" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$SDKMANAGER_BIN" --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
