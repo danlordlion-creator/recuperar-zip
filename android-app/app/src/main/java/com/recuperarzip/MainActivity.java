@@ -483,67 +483,40 @@ public class MainActivity extends AppCompatActivity {
                 if (inflated != null && inflated.length > 0) {
                     return pin;
                 }
-            } else if (method == 0 && decrypted.length >= 1036) {
-    if (lastPlain == b1) {
-        int off = 12;
-        int len = decrypted.length - off;
-        boolean hasKnownMagic = false;
-        if (len >= 12) {
-            // MP4/MOV ("ftyp" en bytes 4..7 del payload)
-            if (decrypted[off + 4] == 'f' && decrypted[off + 5] == 't'
-                    && decrypted[off + 6] == 'y' && decrypted[off + 7] == 'p') {
-                hasKnownMagic = true;
-            }
-            // PDF, PNG, JPEG, RIFF, OGG, ID3, ZIP/PK
-            else if ((decrypted[off] == '%' && decrypted[off + 1] == 'P'
-                    && decrypted[off + 2] == 'D' && decrypted[off + 3] == 'F')
-                    || ((decrypted[off] & 0xFF) == 0x89 && decrypted[off + 1] == 'P'
-                    && decrypted[off + 2] == 'N' && decrypted[off + 3] == 'G')
-                    || ((decrypted[off] & 0xFF) == 0xFF && (decrypted[off + 1] & 0xFF) == 0xD8
-                    && (decrypted[off + 2] & 0xFF) == 0xFF)
-                    || (decrypted[off] == 'R' && decrypted[off + 1] == 'I'
-                    && decrypted[off + 2] == 'F' && decrypted[off + 3] == 'F')
-                    || (decrypted[off] == 'O' && decrypted[off + 1] == 'g'
-                    && decrypted[off + 2] == 'g' && decrypted[off + 3] == 'S')
-                    || (decrypted[off] == 'I' && decrypted[off + 1] == 'D' && decrypted[off + 2] == '3')
-                    || (decrypted[off] == 'P' && decrypted[off + 1] == 'K')) {
-                hasKnownMagic = true;
-            }
-        }
+            } else if (method == 0 && decrypted.length >= 268) {
+                if (lastPlain == b1) {
+                    int off = 12;
+                    int sampleEnd = Math.min(decrypted.length, off + 128);
+                    boolean[] seen = new boolean[256];
+                    int uniqueBytes = 0;
+                    int zeroCount = 0;
+                    int ffCount = 0;
+                    int sameNext = 0;
 
-        boolean[] seen = new boolean[256];
-        int uniqueBytes = 0;
-        int asciiOrSpace = 0;
-        int zeroOrFf = 0;
-        int repeatedPairs = 0;
-        int sampleEnd = Math.min(decrypted.length, off + 256);
+                    for (int k = off; k < sampleEnd; k++) {
+                        int v = decrypted[k] & 0xFF;
+                        if (!seen[v]) {
+                            seen[v] = true;
+                            uniqueBytes++;
+                        }
+                        if (v == 0x00) zeroCount++;
+                        if (v == 0xFF) ffCount++;
+                        if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
+                            sameNext++;
+                        }
+                    }
 
-        for (int k = off; k < sampleEnd; k++) {
-            int v = decrypted[k] & 0xFF;
-            if (!seen[v]) {
-                seen[v] = true;
-                uniqueBytes++;
-            }
-            if (v == 0x00 || v == 0xFF) {
-                zeroOrFf++;
-            } else if ((v >= 0x20 && v <= 0x7E) || v == 0x0A || v == 0x0D || v == 0x09) {
-                asciiOrSpace++;
-            }
-            if (k + 2 < sampleEnd && decrypted[k] == decrypted[k + 2]) {
-                repeatedPairs++;
-            }
-        }
+                    int sampled = Math.max(1, sampleEnd - off);
+                    boolean notTrash = zeroCount < (sampled * 3) / 4
+                            && ffCount < (sampled * 3) / 4
+                            && sameNext < (sampled * 2) / 3
+                            && uniqueBytes >= 18;
 
-        int sampled = Math.max(1, sampleEnd - off);
-        boolean looksHealthy = hasKnownMagic
-                || (uniqueBytes >= 36 && zeroOrFf <= (sampled / 3) && repeatedPairs <= (sampled / 5))
-                || (asciiOrSpace >= (sampled * 3) / 4 && uniqueBytes >= 16);
-
-        if (looksHealthy) {
-            return pin;
-        }
-    }
-}
+                    if (notTrash) {
+                        return pin;
+                    }
+                }
+            }
         }
         return null;
     }
