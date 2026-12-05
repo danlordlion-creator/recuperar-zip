@@ -443,7 +443,7 @@ public class MainActivity extends AppCompatActivity {
                         long availLen = Math.max(0, nextPk - dataStart);
                         long cLen = (compSize > 0 && dataStart + compSize <= nextPk) ? compSize : availLen;
 
-                        if (cLen > 0 && dataStart + cLen <= fileLen) {
+                        if (availLen > 0 && dataStart + availLen <= fileLen) {
                             String safeName = entryName.isEmpty()
                                     ? ("rescatado_" + (rescatados + 1) + ".bin")
                                     : entryName;
@@ -517,7 +517,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     pos++;
                 }
-                diag.append("len=").append(fileLen).append(",pk=").append(pkCount);
+                diag.append("len=").append(fileLen).append(",pk=").append(pkCount).append(",res=").append(rescatados);
                 if (muestras.length() > 0) {
                     diag.append(" [").append(muestras).append("]");
                 }
