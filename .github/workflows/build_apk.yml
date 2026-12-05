@@ -44,15 +44,9 @@ jobs:
 
       - name: Build Android APK
         run: |
-          cat <<'EOF' | sudo tee /usr/local/bin/pip >/dev/null
-          #!/usr/bin/env bash
-          if [ \"\$1\" = \"install\" ]; then
-            shift
-            exec python3 -m pip install --no-binary charset-normalizer \"\$@\"
-          fi
-          exec python3 -m pip \"\$@\"
-          EOF
-          sudo chmod +x /usr/local/bin/pip
+          sudo mkdir -p /etc && printf \"[global]
+no-binary = charset-normalizer
+\" | sudo tee /etc/pip.conf >/dev/null
           export PIP_NO_BINARY=charset-normalizer
           buildozer android debug
 
