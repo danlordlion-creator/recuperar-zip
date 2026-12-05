@@ -353,7 +353,7 @@ public class MainActivity extends AppCompatActivity {
         File tempZip = null;
         try {
             tempZip = File.createTempFile("scan_zip_", ".tmp", getCacheDir());
-            try (InputStream in = openZipInputStream(zipPath, zipUri);
+            try (InputStream in = openZipStream(zipPath, zipUri);
                  FileOutputStream tmpOut = new FileOutputStream(tempZip)) {
                 if (in == null) {
                     diag.append("No se pudo abrir stream del ZIP");
