@@ -458,13 +458,13 @@ public class MainActivity extends AppCompatActivity {
         int b2 = checkByte2 & 0xFF;
         long[] keys = new long[3];
 
-        for (int n = 0; n <= 999999; n++) {
+        for (int n = 0; n <= 99999; n++) {
             if ((n & 4095) == 0 && (android.os.SystemClock.elapsedRealtime() - startTimeMs) >= maxDurationMs) {
                 break;
             }
-            final String pin = String.format(java.util.Locale.US, "%06d", n);
-            if (statusView != null && (n % 2500 == 0 || n == 999999)) {
-                runOnUiThread(() -> statusView.setText("Probando PIN: " + pin + " / 999999"));
+            final String pin = String.format(java.util.Locale.US, "%05d", n);
+            if (statusView != null && (n % 2500 == 0 || n == 99999)) {
+                runOnUiThread(() -> statusView.setText("Probando PIN: " + pin + " / 99999"));
             }
             initZipCryptoKeys(keys, pin);
             int lastPlain = 0;
