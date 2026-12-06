@@ -483,11 +483,9 @@ public class MainActivity extends AppCompatActivity {
             if (decrypted.length <= 12) continue;
 
             if (method == 8) {
-                if (lastPlain == b1 || lastPlain == b2) {
-                    byte[] inflated = tryInflateStrict(decrypted);
-                    if (inflated != null && inflated.length > 0) {
-                        return pin;
-                    }
+                byte[] inflated = tryInflateStrict(decrypted);
+                if (inflated != null && inflated.length > 0) {
+                    return pin;
                 }
             } else if (method == 0) {
                 if (lastPlain != b1) continue;
@@ -495,37 +493,25 @@ public class MainActivity extends AppCompatActivity {
                 int payloadLen = decrypted.length - off;
                 if (payloadLen <= 0) continue;
 
-                if (isExactFullSize && expectedCrc32 != 0L) {
+                long expectedUnsigned = expectedCrc32 & 0xFFFFFFFFL;
+                if (expectedUnsigned != 0L) {
                     java.util.zip.CRC32 crcCalc = new java.util.zip.CRC32();
                     crcCalc.update(decrypted, off, payloadLen);
-                    if (crcCalc.getValue() == (expectedCrc32 & 0xFFFFFFFFL)) {
+                    if (crcCalc.getValue() == expectedUnsigned) {
                         return pin;
                     }
-                } else if (payloadLen >= 4096) {
-                    int sampleEnd = Math.min(decrypted.length, off + 256);
-                    boolean[] seen = new boolean[256];
-                    int uniqueBytes = 0;
-                    int zeroCount = 0;
-                    int ffCount = 0;
-                    int repeated = 0;
-                    for (int k = off; k < sampleEnd; k++) {
-                        int v = decrypted[k] & 0xFF;
-                        if (!seen[v]) {
-                            seen[v] = true;
-                            uniqueBytes++;
+                    // Si hay trailer de 12 o 16 bytes (data descriptor), probar sin esos bytes finales
+                    if (payloadLen > 16) {
+                        crcCalc.reset();
+                        crcCalc.update(decrypted, off, payloadLen - 16);
+                        if (crcCalc.getValue() == expectedUnsigned) {
+                            return pin;
                         }
-                        if (v == 0x00) zeroCount++;
-                        if (v == 0xFF) ffCount++;
-                        if (k + 1 < sampleEnd && decrypted[k] == decrypted[k + 1]) {
-                            repeated++;
+                        crcCalc.reset();
+                        crcCalc.update(decrypted, off, payloadLen - 12);
+                        if (crcCalc.getValue() == expectedUnsigned) {
+                            return pin;
                         }
-                    }
-                    int sampled = Math.max(1, sampleEnd - off);
-                    if (uniqueBytes >= 56
-                            && zeroCount <= (sampled / 6)
-                            && ffCount <= (sampled / 6)
-                            && repeated <= (sampled / 5)) {
-                        return pin;
                     }
                 }
             }
